@@ -1,0 +1,61 @@
+# fileConfig sets up logging from alembic.ini
+from logging.config import fileConfig
+
+# engine_from_config builds the database engine, pool controls connection pooling
+from sqlalchemy import engine_from_config, pool
+
+# context is how Alembic runs migrations
+from alembic import context
+
+# import our settings, the Base class and all models
+from app.core.config import settings
+from app.db.base import Base
+from app import models  # noqa: F401  (import makes the tables visible to Alembic)
+
+# read the Alembic config object
+config = context.config
+
+# put our database URL into the config (% is doubled because the ini format treats it specially)
+config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
+
+# set up logging if the config file has logging settings
+if config.config_file_name is not None:
+    fileConfig(config.config_file_name)
+
+# tell Alembic which tables to compare against the database
+target_metadata = Base.metadata
+
+
+# run migrations without a live database connection (generates SQL only)
+def run_migrations_offline() -> None:
+    # read the database URL
+    url = config.get_main_option("sqlalchemy.url")
+    # configure Alembic with just the URL
+    context.configure(url=url, target_metadata=target_metadata, literal_binds=True)
+    # run the migration inside a transaction
+    with context.begin_transaction():
+        context.run_migrations()
+
+
+# run migrations against the real database
+def run_migrations_online() -> None:
+    # create the engine from the config
+    connectable = engine_from_config(
+        config.get_section(config.config_ini_section, {}),
+        prefix="sqlalchemy.",
+        poolclass=pool.NullPool,
+    )
+    # open a connection
+    with connectable.connect() as connection:
+        # configure Alembic with the live connection
+        context.configure(connection=connection, target_metadata=target_metadata)
+        # run the migration inside a transaction
+        with context.begin_transaction():
+            context.run_migrations()
+
+
+# choose offline or online mode
+if context.is_offline_mode():
+    run_migrations_offline()
+else:
+    run_migrations_online()
